@@ -5,6 +5,12 @@ const { mockPayment } = require("./payment");
 const router = express.Router();
 router.use(authenticate);
 
+router.post("/", (req, res) =>
+  res.status(410).json({
+    error: "Покупка проходит у продавца: используйте ссылку, QR-код или чат. SMarket не принимает платежи.",
+  })
+);
+
 router.post("/", async (req, res) => {
   const client = await pool.connect();
   try {

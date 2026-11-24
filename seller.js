@@ -4,9 +4,13 @@ const { authenticate, requireRole } = require("./middleware");
 const router = express.Router();
 router.use(authenticate, requireRole("seller", "admin"));
 
+const safeUrl = (v) =>
+  v === undefined || v === null || v === "" ||
+  (typeof v === "string" && v.length <= 1000 && /^https?:\/\//i.test(v) && URL.canParse(v));
+
 router.get("/meta", async (req, res) => {
   const b = await pool.query("SELECT id, name FROM brands ORDER BY id");
-  const c = await pool.query("SELECT id, name FROM categories ORDER BY id");
+  const c = await pool.query("SELECT c.id, CASE WHEN p.name IS NULL THEN c.name ELSE p.name || ' / ' || c.name END AS name FROM categories c LEFT JOIN categories p ON p.id = c.parent_id ORDER BY name");
   res.json({ brands: b.rows, categories: c.rows });
 });
 
@@ -19,7 +23,9 @@ router.get("/products", async (req, res) => {
 });
 
 router.post("/products", async (req, res) => {
-  const { name, description, price, category_id, brand_id, image_url, variants } = req.body || {};
+  const { name, description, price, category_id, brand_id, image_url, variants, buy_url, qr_image_url } = req.body || {};
+  if (!safeUrl(buy_url) || !safeUrl(qr_image_url))
+    return res.status(422).json({ error: "Ссылки должны начинаться с http:// или https://" });
   const okVariants =
     Array.isArray(variants) && variants.length &&
     variants.every((v) => v.size && Number.isInteger(v.stock) && v.stock >= 0);
@@ -31,9 +37,9 @@ router.post("/products", async (req, res) => {
     await client.query("BEGIN");
     const approved = req.user.role === "admin";
     const p = await client.query(
-      `INSERT INTO products (seller_id, category_id, brand_id, name, description, price, image_url, is_approved)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-      [req.user.id, category_id, brand_id, name, description || null, price, image_url || null, approved]
+      `INSERT INTO products (seller_id, category_id, brand_id, name, description, price, image_url, buy_url, qr_image_url, is_approved)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [req.user.id, category_id, brand_id, name, description || null, price, image_url || null, buy_url || null, qr_image_url || null, approved]
     );
     const id = p.rows[0].id;
     for (const v of variants)
@@ -52,16 +58,18 @@ router.post("/products", async (req, res) => {
 });
 
 router.put("/products/:id", async (req, res) => {
-  const { name, description, price, category_id, brand_id, image_url } = req.body || {};
+  const { name, description, price, category_id, brand_id, image_url, buy_url, qr_image_url } = req.body || {};
+  if (!safeUrl(buy_url) || !safeUrl(qr_image_url))
+    return res.status(422).json({ error: "Ссылки должны начинаться с http:// или https://" });
   if (!name || typeof price !== "number" || price < 0 || !Number.isInteger(category_id) || !Number.isInteger(brand_id))
     return res.status(422).json({ error: "Нужны name, price, category_id, brand_id" });
   try {
     const r = await pool.query(
-      `UPDATE products SET name=$1, description=$2, price=$3, category_id=$4, brand_id=$5, image_url=$6,
-              is_approved = (is_approved AND $7)
-       WHERE id=$8 AND seller_id=$9`,
+      `UPDATE products SET name=$1, description=$2, price=$3, category_id=$4, brand_id=$5, image_url=$6, buy_url=$7, qr_image_url=$8,
+              is_approved = (is_approved AND $9)
+       WHERE id=$10 AND seller_id=$11`,
       [name, description || null, price, category_id, brand_id, image_url || null,
-       req.user.role === "admin", Number(req.params.id), req.user.id]
+       buy_url || null, qr_image_url || null, req.user.role === "admin", Number(req.params.id), req.user.id]
     );
     if (!r.rowCount) return res.status(404).json({ error: "Товар не найден" });
     res.json({ status: "updated" });

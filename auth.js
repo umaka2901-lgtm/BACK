@@ -26,7 +26,7 @@ router.post("/register", async (req, res) => {
   const { email, password, role } = req.body || {};
   if (!email || !email.includes("@") || !password || password.length < 6)
     return res.status(422).json({ error: "Нужен email и пароль от 6 символов" });
-  const r = role === "seller" ? "seller" : "buyer"; // админом через API стать нельзя
+  const r = ["seller", "trainer", "club"].includes(role) ? role : "buyer"; // админом через API стать нельзя
   try {
     const hash = await bcrypt.hash(password, 10);
     const q = await pool.query(
@@ -47,12 +47,13 @@ router.post("/login", async (req, res) => {
   const client = await pool.connect();
   try {
     const q = await client.query(
-      "SELECT id, email, role, password_hash FROM users WHERE email = $1",
+      "SELECT id, email, role, password_hash, is_blocked FROM users WHERE email = $1",
       [email.trim().toLowerCase()]
     );
     const u = q.rows[0];
     if (!u || !(await bcrypt.compare(password, u.password_hash)))
       return res.status(401).json({ error: "Неверный email или пароль" });
+    if (u.is_blocked) return res.status(403).json({ error: "Аккаунт заблокирован" });
     res.json(await issueTokens(client, u));
   } catch (e) {
     console.error(e.message);

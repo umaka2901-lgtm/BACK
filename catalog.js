@@ -3,7 +3,7 @@ const pool = require("./db");
 const router = express.Router();
 
 router.get("/categories", async (req, res) => {
-  const q = await pool.query("SELECT id, name FROM categories ORDER BY id");
+  const q = await pool.query("SELECT id, name, parent_id FROM categories ORDER BY id");
   res.json(q.rows);
 });
 
@@ -14,10 +14,10 @@ router.get("/products", async (req, res) => {
   const params = [];
   const add = (cond, val) => {
     params.push(val);
-    where.push(cond.replace("?", "$" + params.length));
+    where.push(cond.split("?").join("$" + params.length));
   };
   if (req.query.q) add("p.name ILIKE ?", "%" + req.query.q + "%");
-  if (req.query.category_id) add("p.category_id = ?", Number(req.query.category_id));
+  if (req.query.category_id) add("(p.category_id = ? OR p.category_id IN (SELECT id FROM categories WHERE parent_id = ?))", Number(req.query.category_id));
   if (req.query.brand_id) add("p.brand_id = ?", Number(req.query.brand_id));
   if (req.query.min_price) add("p.price >= ?", Number(req.query.min_price));
   if (req.query.max_price) add("p.price <= ?", Number(req.query.max_price));
@@ -50,7 +50,7 @@ router.get("/products/:id", async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id)) return res.status(404).json({ error: "Товар не найден" });
   const p = await pool.query(
-    `SELECT p.id, p.name, p.description, p.price, p.image_url, p.ijf_approved, p.density_gsm,
+    `SELECT p.id, p.name, p.description, p.price, p.image_url, p.ijf_approved, p.density_gsm, p.buy_url, p.qr_image_url, p.seller_id,
             b.name AS brand, c.name AS category
      FROM products p
      JOIN brands b ON b.id = p.brand_id
@@ -63,7 +63,11 @@ router.get("/products/:id", async (req, res) => {
     "SELECT id AS variant_id, size, stock FROM product_variants WHERE product_id = $1 ORDER BY id",
     [id]
   );
-  res.json({ ...p.rows[0], variants: v.rows });
+  res.json({
+    ...p.rows[0],
+    variants: v.rows,
+    buy_warning: "Покупка и оплата происходят вне SMarket. SMarket не принимает платежи, не подтверждает факт оплаты и не гарантирует сделку.",
+  });
 });
 
 module.exports = router;
