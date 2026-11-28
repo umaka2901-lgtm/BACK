@@ -78,6 +78,11 @@ const E = [
   ["post", "/orders/{id}/cancel", "Заказы (устарели)", "Отмена старого заказа", 1],
   ["patch", "/orders/{id}/status", "Заказы (устарели)", "Статус старого заказа", 2, { status: "string" }],
 
+  ["get", "/banners", "Баннеры", "Активные баннеры главного экрана", 0],
+  ["get", "/admin/banners", "Администратор", "Все баннеры", 2],
+  ["post", "/admin/banners", "Администратор", "Добавить баннер", 2, { title: "string", "subtitle?": "string", "image_url?": "string", "link?": "string" }],
+  ["patch", "/admin/banners/{id}", "Администратор", "Изменить, скрыть или переставить баннер", 2, { "title?": "string", "subtitle?": "string", "image_url?": "string", "link?": "string", "is_active?": "boolean", "sort?": "integer" }],
+  ["delete", "/admin/banners/{id}", "Администратор", "Удалить баннер", 2],
   ["get", "/admin/stats", "Администратор", "Показатели платформы", 2],
   ["get", "/admin/users", "Администратор", "Пользователи с поиском", 2, null, ["q", "role", "blocked", "page", "limit"]],
   ["patch", "/admin/users/{id}/block", "Администратор", "Заблокировать (отзывает токены, закрывает чат)", 2, { "hide_content?": "boolean" }],

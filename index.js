@@ -57,6 +57,8 @@ app.use("/verification", require("./verification"));
 app.use("/admin/verification", require("./verification").admin);
 app.use("/recommendations", require("./recommendations"));
 app.use("/upload", require("./upload"));
+app.use("/banners", require("./banners"));
+app.use("/admin/banners", require("./banners").admin);
 app.use("/chat", require("./chat"));
 app.use("/reports", require("./reports"));
 app.use("/admin/reports", require("./reports").admin);
