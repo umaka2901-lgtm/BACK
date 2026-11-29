@@ -1,126 +1,179 @@
-# SportMarket API
+SMarket API
 
-REST API спортивного маркетплейса: каталог товаров, корзина, заказы, кабинет продавца и модерация. Покупатели, продавцы и администраторы работают под разными ролями.
+Бэкенд спортивной платформы SMarket: маркетплейс товаров, каталог секций и услуг тренеров, публичные профили с подписками, чат и уведомления.
 
-- Сайт: https://judoshop-int.netlify.app/
-- API: https://back-dsb5.onrender.com (проверка: /health, каталог: /products)
+SMarket не принимает платежи: покупатель переходит по ссылке продавца, сканирует его QR-код или договаривается в чате. Платформа только связывает людей и прямо предупреждает об этом перед переходом.
 
-Бесплатный хостинг засыпает без запросов, первый ответ может идти до минуты.
+• Сайт: https://sport-marketplace.netlify.app
+• API: https://back-dsb5.onrender.com
+• Документация (Swagger UI): https://back-dsb5.onrender.com/docs
 
-## Стек
-- Node.js, Express
-- PostgreSQL (Neon)
-- JWT (access и refresh), bcryptjs
-- zod, helmet, express-rate-limit, cors
-- Фронтенд: один HTML-файл на чистом JavaScript (Netlify)
-- Фото: Cloudinary (прямая загрузка из браузера)
-- Хостинг: Render (API), Netlify (сайт)
+Сервис работает на бесплатном тарифе Render: после простоя первый запрос может идти около минуты.
 
-## Возможности
-- Регистрация и вход, роли buyer, seller, admin
-- Access-токен 15 минут, refresh-токен 7 дней с ротацией (старый отзывается при обновлении)
-- Каталог: поиск, фильтры по цене, категории, бренду, наличию, сортировка, пагинация
-- Размеры товара с отдельными остатками (таблица product_variants)
-- Корзина и заказ одной транзакцией со списанием остатков
-- Mock-оплата (заглушка), откат заказа при сбое оплаты
-- Отмена заказа с возвратом остатков
-- Кабинет продавца: добавление товаров с размерами и фото, правка и скрытие только своих товаров
-- Модерация: новые товары продавцов скрыты, пока админ их не одобрит
-- Валидация входных данных (zod), лимит запросов, защитные заголовки, единый формат ошибок
+Возможности
 
-## Как устроен заказ
-POST /orders выполняется в одной транзакции:
+• Аккаунты и роли. Покупатель, продавец, тренер, клуб, администратор. JWT на 15 минут и refresh-токены с ротацией.
+• Каталог. Товары с размерами и остатками, бренды, двухуровневые категории (администратор меняет их без правки кода), фильтры, сортировка, страницы.
+• Покупка без оплаты. Ссылка на внешний ресурс, QR-код, отправка в чате, предупреждение перед переходом.
+• Секции и услуги. Адрес, часы работы, цена, возраст, фото, отзывы.
+• Профили и подписки. Публичные профили, управление видимостью контактов, подписчики, лента публикаций.
+• Подтверждение профилей. Заявка, проверка администратором, галочка. Оплата проверки не гарантирует галочку.
+• Чат. Текст, ссылки, изображения и QR, счётчик непрочитанных, доставка по WebSocket.
+• Уведомления. Внутренние (со счётчиком), в реальном времени по WebSocket и браузерные push с настройками по категориям.
+• Рекомендации. Блоки главной: «Рекомендуем вам», «Популярное», «Недавно добавленные», «Возможно, вас заинтересует», «Похожие товары», «Рекомендуемые секции».
+• Администрирование. Модерация, категории, пользователи и блокировка, жалобы, заявки на галочку, статистика, системные рассылки, баннеры главного экрана.
 
-1. Берёт позиции корзины, отсортированные по variant_id (одинаковый порядок блокировок защищает от взаимных блокировок).
-2. Для каждой позиции выполняет UPDATE product_variants SET stock = stock - qty WHERE id = ? AND stock >= qty. Если строка не обновилась, транзакция откатывается и API отвечает 409.
-3. Цена берётся из products и записывается в order_items.price_at_purchase, поэтому история заказов не меняется при смене цены.
-4. Вызывается mock-оплата. При сбое транзакция откатывается и остатки возвращаются.
-5. При успехе заказ получает статус paid, корзина очищается, выполняется COMMIT.
+Стек
 
-Дополнительная защита на уровне базы: CHECK (stock >= 0).
+Область
+Технологии
+Сервер
+Node.js, Express 5
+База данных
+PostgreSQL (Neon), драйвер pg
+Безопасность
+bcryptjs, jsonwebtoken, helmet, cors, express-rate-limit, zod
+Реальное время
+ws (WebSocket)
+Push
+web-push (Web Push, VAPID), очередь на PostgreSQL
+Файлы
+multer
+Документация
+OpenAPI 3 и Swagger UI
+Хостинг
+Render (API), Netlify (сайт), Neon (база), Cloudinary (картинки)
 
-Тест на гонку (node race-test.js): 10 пользователей одновременно покупают последний товар. Успешным должен быть ровно один заказ, остальные получают 409.
+Архитектура
 
-## Безопасность
-- Пароли хешируются bcrypt
-- В базе хранится SHA-256 хеш refresh-токена, а не сам токен
-- Все запросы к базе параметризованы, сортировка берётся из белого списка
-- Продавец изменяет только свои товары: условие seller_id входит в WHERE
-- Админа нельзя создать через API
-- Лимиты: 120 запросов в минуту на IP, 20 попыток входа за 15 минут
-- Секреты хранятся в переменных окружения, файл .env в .gitignore
+flowchart LR
+  B[Браузер<br/>index.html на Netlify] -->|HTTPS REST| A[Express API<br/>Render]
+  B <-->|WebSocket| A
+  B -->|загрузка картинок| C[Cloudinary]
+  A -->|SQL| D[(PostgreSQL<br/>Neon)]
+  A -->|Web Push| P[Push-сервис браузера]
+  P --> B
 
-## Схема базы данных
-- users: email (уникальный), password_hash, role
-- refresh_tokens: user_id, token_hash, expires_at, revoked
-- categories, brands
-- products: seller_id, category_id, brand_id, name, description, price, image_url, is_active, is_approved
-- product_variants: product_id, size, stock (CHECK stock >= 0), уникальная пара (product_id, size)
-- cart_items: user_id, variant_id, quantity
-- orders: user_id, status, total, payment_id
-- order_items: order_id, variant_id, quantity, price_at_purchase
+Путь запроса: журнал запросов → разбор JSON → helmet → cors → ограничение частоты → маршрут → 404 → общий обработчик ошибок.
 
-## Запуск локально
-    npm install
+Структура проекта
 
-Создай файл .env:
+index.js            точка входа и порядок подключения
+db.js               пул соединений PostgreSQL
+middleware.js       authenticate, requireRole
+auth.js             регистрация, вход, refresh, выход
+validate.js         схемы zod
+catalog.js          категории и товары (публичные)
+seller.js           кабинет продавца
+places.js           секции и услуги, отзывы
+profiles.js         профили, подписки, лента
+chat.js             диалоги и сообщения
+realtime.js         WebSocket-сервер
+notify.js           создание уведомлений и рассылка подписчикам
+notifications.js    API уведомлений и push-подписок
+push.js             очередь push и фоновый обработчик
+verification.js     заявки на подтверждение профиля
+recommendations.js  рекомендации
+reports.js          жалобы
+admin.js            модерация, пользователи, категории, рассылка, статистика
+banners.js          баннеры главного экрана
+upload.js           загрузка изображений с проверкой типа
+docs.js             OpenAPI и Swagger UI
+observability.js    журнал запросов и обработка ошибок
+migrations/         изменения схемы по порядку
+run-sql.js          запуск SQL-файла
 
-    DATABASE_URL=postgresql://user:password@host/dbname?sslmode=require
-    JWT_SECRET=длинная случайная строка, 40 символов и больше
-    CORS_ORIGIN=адрес фронтенда (необязательно)
+Быстрый старт
 
-Запуск:
+Нужны Node.js 22 или новее и база PostgreSQL (подойдёт бесплатный проект на Neon).
 
-    node index.js
+git clone https://github.com/umaka2901-lgtm/BACK.git
+cd BACK
+npm install
+cp .env.example .env
+# заполните .env, затем:
+npm start
 
-Сервер стартует на http://localhost:3000 (порт берётся из переменной PORT). Таблицы создаются SQL-скриптом, схема описана выше.
+Проверка: curl http://localhost:3000/health вернёт {"status":"ok"}, а страница http://localhost:3000/docs покажет документацию.
 
-## Эндпоинты
-Авторизация:
-- POST /auth/register, /auth/login, /auth/refresh, /auth/logout
+Переменные окружения
 
-Каталог (публично):
-- GET /products (параметры q, category_id, brand_id, min_price, max_price, in_stock, sort, page, limit)
-- GET /products/:id
-- GET /categories
+Переменная
+Назначение
+DATABASE_URL
+строка подключения к PostgreSQL
+JWT_SECRET
+длинная случайная строка для подписи токенов
+PORT
+порт сервера (по умолчанию 3000)
+VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT
+ключи Web Push. Без них push просто выключен
+PUBLIC_URL
+публичный адрес сервера для ссылок на загруженные файлы (необязательно)
 
-Корзина (нужен токен):
-- GET /cart
-- POST /cart/items
-- PATCH и DELETE /cart/items/:variantId
+Ключи VAPID создаёт команда:
 
-Заказы (нужен токен):
-- POST /orders
-- GET /orders, GET /orders/:id
-- POST /orders/:id/cancel
-- PATCH /orders/:id/status (admin)
+node -e "const k=require('web-push').generateVAPIDKeys();console.log(k)"
 
-Продавец (seller, admin):
-- GET /seller/meta, GET /seller/products
-- POST /seller/products, PUT /seller/products/:id, DELETE /seller/products/:id
-- PATCH /seller/variants/:id
+В переменных окружения публичный ключ записывается одной строкой, без кавычек и без знака = в значении.
 
-Администратор:
-- GET /admin/products/pending
-- PATCH /admin/products/:id/approve
+Миграции
 
-## Примеры
-Каталог:
+Изменения схемы лежат в папке migrations и применяются по порядку:
 
-    curl "https://back-dsb5.onrender.com/products?q=mizuno&sort=price_asc&limit=5"
+node run-sql.js migrations/001_profiles.sql
 
-Вход:
+Файлы безопасно запускать повторно. Они дополняют базовую схему (users, products, places и другие), поэтому на пустую базу сначала нужно загрузить её.
 
-    curl -X POST https://back-dsb5.onrender.com/auth/login -H "Content-Type: application/json" -d '{"email":"a@b.com","password":"123456"}'
+Обзор API
 
-Добавление в корзину:
+Полный список с параметрами и возможностью вызова из браузера: /docs (спецификация в /openapi.json). Защищённые запросы принимают заголовок Authorization: Bearer <access_token>.
 
-    curl -X POST https://back-dsb5.onrender.com/cart/items -H "Authorization: Bearer TOKEN" -H "Content-Type: application/json" -d '{"variant_id":2,"quantity":1}'
+Раздел
+Примеры
+Авторизация
+POST /auth/register, /auth/login, /auth/refresh, /auth/logout
+Каталог
+GET /products, GET /products/{id}, GET /categories
+Продавец
+POST /seller/products, PUT /seller/products/{id}
+Секции
+GET /places, POST /places, POST /places/{id}/reviews
+Профили
+GET /profiles/{id}, POST /profiles/{id}/follow, GET /profiles/feed
+Чат
+POST /chat/start, POST /chat/{id}/messages, WebSocket /ws
+Уведомления
+GET /notifications, PUT /notifications/settings, POST /notifications/push/subscribe
+Рекомендации
+GET /recommendations/home, GET /recommendations/similar/{id}
+Подтверждение
+POST /verification, GET /verification/me
+Жалобы
+POST /reports
+Баннеры
+GET /banners
+Администратор
+/admin/stats, /admin/users, /admin/categories, /admin/broadcast, /admin/banners
 
-## Что можно улучшить
-- Токены в httpOnly-cookie вместо localStorage
-- Лимиты запросов в Redis при нескольких экземплярах сервера
-- Реальный платёжный провайдер вместо заглушки
-- Отзывы, рейтинг и избранное на стороне сервера
-- Юнит- и интеграционные тесты, CI на GitHub Actions
-- OpenAPI/Swagger-документация
+Ошибки возвращаются в виде {"error": "..."}. Ответы с кодом 500 содержат request_id: тот же номер есть в заголовке X-Request-Id и в журнале сервера.
+
+Безопасность
+
+• Пароли хранятся как хэши bcrypt. В базе лежит только хэш refresh-токена, он одноразовый (ротация).
+• Блокировка и смена роли действуют сразу: authenticate сверяется с базой, WebSocket закрывается при блокировке.
+• Все SQL-запросы параметризованы. Имена колонок в динамических запросах берутся из результата проверки zod, а не из запроса.
+• Ссылки принимаются только с http:// и https://. Загруженные файлы определяются по содержимому, SVG запрещён.
+• Ограничения частоты на входе, отправке сообщений и загрузках, лимит размера тела запроса и WebSocket-сообщений.
+• Контакты в публичном профиле скрыты, пока владелец не разрешит. В чате адрес почты собеседника маскируется.
+• Права на диалоги проверяются на сервере: чужой диалог недоступен.
+
+Как устроены уведомления
+
+Каждое событие записывается в таблицу notifications, это источник правды. Затем оно уходит по WebSocket (если пользователь на сайте) и ставится в очередь push_queue. Фоновый обработчик берёт задачи через FOR UPDATE SKIP LOCKED, повторяет неудачные отправки с растущей паузой (30, 60, 120, 240 секунд), удаляет подписки, которые браузер отозвал, и помечает задачу как неудавшуюся после пяти попыток.
+
+Развёртывание
+
+1. База: проект Neon, строка подключения в DATABASE_URL.
+2. API: сервис на Render из этого репозитория. Команда запуска npm start, переменные окружения из таблицы выше, NODE_VERSION=22. Каждый коммит в main пересобирает сервис.
+3. Сайт: статический index.html на Netlify. Картинки загружаются из браузера в Cloudinary.
